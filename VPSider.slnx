@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VPSider.Application/VPSider.Application.csproj" />
+    <Project Path="src/VPSider.Cli/VPSider.Cli.csproj" />
+    <Project Path="src/VPSider.Core/VPSider.Core.csproj" />
+    <Project Path="src/VPSider.Infrastructure/VPSider.Infrastructure.csproj" />
+    <Project Path="src/VPSider.Terminal/VPSider.Terminal.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/">
+    <Project Path="src/Modules/VPSider.Modules.Docker/VPSider.Modules.Docker.csproj" />
+    <Project Path="src/Modules/VPSider.Modules.System/VPSider.Modules.System.csproj" />
+  </Folder>
+</Solution>

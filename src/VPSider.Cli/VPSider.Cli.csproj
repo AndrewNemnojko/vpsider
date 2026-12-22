@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\VPSider.Core\VPSider.Core.csproj" />
+    <ProjectReference Include="..\VPSider.Application\VPSider.Application.csproj" />
+    <ProjectReference Include="..\VPSider.Infrastructure\VPSider.Infrastructure.csproj" />
+    <ProjectReference Include="..\VPSider.Terminal\VPSider.Terminal.csproj" />
+    <ProjectReference Include="..\Modules\VPSider.Modules.System\VPSider.Modules.System.csproj" />
+    <ProjectReference Include="..\Modules\VPSider.Modules.Docker\VPSider.Modules.Docker.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>
