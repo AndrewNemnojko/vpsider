@@ -1,3 +1,5 @@
+using VPSider.Terminal.Rendering;
+
 namespace VPSider.Terminal.Navigation;
 
 public sealed record MenuOption(
@@ -10,7 +12,9 @@ public sealed class InteractiveMenu
     public int Show(
         string title,
         IReadOnlyList<MenuOption> options,
-        string? subtitle = null)
+        string? subtitle = null,
+        string? serverName = null,
+        bool showBack = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(options);
@@ -29,13 +33,11 @@ public sealed class InteractiveMenu
         if (selected < 0)
             return -1;
 
-
         try
         {
-
             while (true)
             {
-                Render(title, subtitle, options, selected);
+                Render(title, subtitle, serverName, showBack, options, selected);
 
                 var key = Console.ReadKey(intercept: true).Key;
 
@@ -56,10 +58,7 @@ public sealed class InteractiveMenu
                         break;
 
                     case ConsoleKey.End:
-                        selected = FindEnabled(
-                            options,
-                            options.Count - 1,
-                            -1);
+                        selected = FindEnabled(options, options.Count - 1, -1);
                         break;
 
                     case ConsoleKey.Enter:
@@ -101,12 +100,12 @@ public sealed class InteractiveMenu
         int start,
         int direction)
     {
-        for (var i = start;
-             i >= 0 && i < options.Count;
-             i += direction)
+        for (var index = start;
+             index >= 0 && index < options.Count;
+             index += direction)
         {
-            if (options[i].Enabled)
-                return i;
+            if (options[index].Enabled)
+                return index;
         }
 
         return -1;
@@ -115,46 +114,38 @@ public sealed class InteractiveMenu
     private static void Render(
         string title,
         string? subtitle,
+        string? serverName,
+        bool showBack,
         IReadOnlyList<MenuOption> options,
         int selected)
     {
-        Console.Write("\u001b[2J\u001b[H");
+        Console.Clear();
+        Console.SetCursorPosition(0, 0);
 
-        var width = 72;
+        var width = GetTerminalWidth();
+        foreach (var line in TerminalHeader.GetLines(width))
+            Console.WriteLine(line);
 
-        try
-        {
-            width = Math.Clamp(Console.WindowWidth - 4, 32, 100);
-        }
-        catch (IOException)
-        {
-            // Use the default width.
-        }
-
+        Console.WriteLine(TerminalHeader.GetNavigationRow(width, title, serverName, showBack));
         Console.WriteLine();
-        Console.WriteLine("\u001b[1;96m  VPSIDER\u001b[0m");
-        Console.WriteLine(
-            $"  \u001b[90m{new string('─', width)}\u001b[0m");
-
+        Console.WriteLine($"  \u001b[90m{new string('─', width)}\u001b[0m");
         Console.WriteLine();
-        Console.WriteLine($"  \u001b[1;97m{title}\u001b[0m");
 
         if (!string.IsNullOrWhiteSpace(subtitle))
-        {
-            Console.WriteLine($"  \u001b[90m{subtitle}\u001b[0m");
-        }
+            Console.WriteLine($"  \u001b[90m{Fit(subtitle, width - 2)}\u001b[0m");
 
         Console.WriteLine();
 
-        for (var i = 0; i < options.Count; i++)
+        for (var index = 0; index < options.Count; index++)
         {
-            var option = options[i];
-            var isSelected = i == selected;
-
+            var option = options[index];
+            var isSelected = index == selected;
             var label = $"  {(isSelected ? "›" : " ")} {option.Title}";
 
             if (!option.Enabled)
                 label += " [Unavailable]";
+
+            label = Fit(label, width);
 
             if (isSelected)
             {
@@ -172,15 +163,36 @@ public sealed class InteractiveMenu
             }
 
             if (!string.IsNullOrWhiteSpace(option.Description))
-            {
-                Console.WriteLine(
-                    $"      \u001b[90m{option.Description}\u001b[0m");
-            }
+                Console.WriteLine($"      \u001b[90m{Fit(option.Description, width - 6)}\u001b[0m");
 
             Console.WriteLine();
         }
 
         Console.WriteLine(
-            "  \u001b[90m↑ ↓ Navigate   Enter Select   Esc Back   Q Back\u001b[0m");
+            $"  \u001b[90m{Fit("↑ ↓ Navigate   Enter Select   Esc Back   Q Back", width - 2)}\u001b[0m");
+    }
+
+    private static int GetTerminalWidth()
+    {
+        try
+        {
+            return Math.Clamp(Console.WindowWidth - 2, 20, 240);
+        }
+        catch (IOException)
+        {
+            return 78;
+        }
+    }
+
+    private static string Fit(string value, int width)
+    {
+        var safeValue = new string(
+            value.Select(character =>
+                char.IsControl(character) ? ' ' : character)
+            .ToArray());
+
+        return safeValue.Length <= width
+            ? safeValue
+            : safeValue[..Math.Max(0, width - 1)] + "…";
     }
 }

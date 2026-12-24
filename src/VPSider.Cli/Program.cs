@@ -9,7 +9,7 @@ internal static class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        using var services = new ServiceCollection()
+        await using var services = new ServiceCollection()
             .AddVPSider()
             .BuildServiceProvider();
 

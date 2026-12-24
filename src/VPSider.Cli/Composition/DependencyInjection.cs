@@ -88,7 +88,7 @@ public static class DependencyInjection
 
         // SSH credentials
         services.AddTransient<SshCredentialPrompt>();
-        services.AddTransient<SshConnectionService>();
+        services.AddSingleton<SshConnectionService>();
 
         // CLI commands
         services.AddTransient<ConnectionCommands>();

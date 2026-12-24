@@ -3,6 +3,7 @@ using VPSider.Application.Connections.UseCases;
 using VPSider.Application.Servers.UseCases;
 using VPSider.Core.Connections;
 using VPSider.Core.Servers;
+using VPSider.Terminal.Rendering;
 
 namespace VPSider.Cli.Commands;
 
@@ -44,31 +45,32 @@ public sealed class ServerCommands
             return 1;
         }
 
-        Console.WriteLine();
-        Console.WriteLine($"Connecting to {profile.Name}...");
-        Console.WriteLine($"{profile.Username}@{profile.Host}:{profile.Port}");
+        var width = GetTerminalWidth();
 
+        foreach (var line in TerminalHeader.GetLines(width))
+            Console.WriteLine(line);
+
+        Console.WriteLine(
+            TerminalHeader.GetNavigationRow(width, "Server information", profile.Name));
+        Console.WriteLine();
         try
         {
-            var session = await _sshConnection.ConnectAsync(
+            var session = await ConnectWithSpinnerAsync(
                 profile,
                 cancellationToken);
 
-            await using (session)
-            {
-                Console.WriteLine();
-                Console.WriteLine("SSH connection established.");
+            Console.WriteLine();
+            Console.WriteLine("SSH connection established.");
 
-                var overview = await _getOverview.ExecuteAsync(
-                    session,
-                    cancellationToken);
+            var overview = await _getOverview.ExecuteAsync(
+                session,
+                cancellationToken);
 
-                PrintOverview(profile, overview);
+            PrintOverview(profile, overview);
 
-                Console.WriteLine();
-                Console.WriteLine(
-                    $"SSH session: {(session.IsConnected ? "ACTIVE" : "DISCONNECTED")}");
-            }
+            Console.WriteLine();
+            Console.WriteLine(
+                $"SSH session: {(session.IsConnected ? "ACTIVE" : "DISCONNECTED")}");
 
             return 0;
         }
@@ -168,5 +170,47 @@ public sealed class ServerCommands
         Console.WriteLine();
         Console.WriteLine("Usage:");
         Console.WriteLine("  vpsider server info <profile-id>");
+    }
+
+    private static int GetTerminalWidth()
+    {
+        try
+        {
+            return Math.Clamp(Console.WindowWidth - 2, 20, 240);
+        }
+        catch (IOException)
+        {
+            return 78;
+        }
+    }
+
+    private async Task<IServerSession> ConnectWithSpinnerAsync(
+        ConnectionProfile profile,
+        CancellationToken cancellationToken)
+    {
+        var connectionTask = _sshConnection.ConnectAsync(
+            profile,
+            cancellationToken);
+        string[] frames = ["/", "\\", "-"];
+        var frame = 0;
+
+        try
+        {
+            while (!connectionTask.IsCompleted)
+            {
+                Console.Write(
+                    $"\r\u001b[2KConnecting to \"{profile.Name}\" {frames[frame++ % frames.Length]}");
+
+                await Task.WhenAny(
+                    connectionTask,
+                    Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken));
+            }
+
+            return await connectionTask;
+        }
+        finally
+        {
+            Console.Write("\r\u001b[2K");
+        }
     }
 }

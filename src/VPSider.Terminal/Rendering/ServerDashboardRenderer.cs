@@ -1,5 +1,7 @@
-﻿using System.Text;
+using System.Text;
+using System.Text.RegularExpressions;
 
+using VPSider.Core.Connections;
 using VPSider.Core.Servers;
 
 namespace VPSider.Terminal.Rendering;
@@ -7,108 +9,101 @@ namespace VPSider.Terminal.Rendering;
 public sealed class ServerDashboardRenderer
 {
     private const string Reset = "\u001b[0m";
-    private const string Purple = "\u001b[38;5;141m";
+    private const string Accent = "\u001b[38;5;51m";
     private const string Gray = "\u001b[38;5;245m";
     private const string Green = "\u001b[38;5;82m";
     private const string Yellow = "\u001b[38;5;220m";
     private const string Red = "\u001b[38;5;196m";
-    private const string Blue = "\u001b[38;5;75m";
+    private const string Selected = "\u001b[30;47m";
 
-    private static readonly string[] SpinnerFrames =
-    [
-        "|", "/", "-", "\\"
-    ];
+    private static readonly Regex AnsiEscape =
+        new(@"\u001b\[[0-?]*[ -/]*[@-~]", RegexOptions.Compiled);
+
+    private static readonly string[] SpinnerFrames = ["|", "/", "-", "\\"];
+    private static readonly string[] Actions = ["Settings", "Packages", "Apply preset"];
 
     public string Render(
-        string profileName,
+        ConnectionProfile profile,
         ServerOverview overview,
         ServerMetrics metrics,
         int animationFrame,
-        int cpuSampleCount)
+        int selectedAction)
     {
-        var builder = new StringBuilder();
-
-        var spinner = SpinnerFrames[
-            Math.Abs(animationFrame % SpinnerFrames.Length)];
-
+        var width = GetTerminalWidth();
+        var spinner = SpinnerFrames[animationFrame % SpinnerFrames.Length];
         var memoryPercent = CalculatePercent(
             metrics.Memory.UsedBytes,
             metrics.Memory.TotalBytes);
+        var diskPercent = Math.Clamp(metrics.RootFilesystem.UsedPercent, 0, 100);
 
-        var diskPercent = metrics.RootFilesystem.UsedPercent;
+        var builder = new StringBuilder();
 
-        builder.AppendLine($"{Purple}╭─ VPSIDER / SERVER MONITOR ─────────────────────────────╮{Reset}");
-        builder.AppendLine($"│ {Green}{spinner} LIVE{Reset}  {profileName,-24} {Gray}{DateTime.Now:HH:mm:ss}{Reset} │");
-        builder.AppendLine("╰───────────────────────────────────────────────────────╯");
+        foreach (var line in TerminalHeader.GetLines(width))
+            builder.AppendLine(line);
+
+        AppendLine(builder, TerminalHeader.GetNavigationRow(width, string.Empty, profile.Name), width);
+
+        AppendLine(
+            builder,
+            $"IP: {profile.Host}:{profile.Port}  |  Login: {profile.Username}  |  SSH: {GetAuthenticationName(profile)}  |  {Green}{spinner} LIVE{Reset}",
+            width);
+
         builder.AppendLine();
+        AppendLine(builder, $"{Gray}{new string('─', width)}{Reset}", width);
+        AppendLine(builder, $"{Accent}MAIN INFO{Reset}", width);
 
-        builder.AppendLine($"{Purple}SERVER INFORMATION{Reset}");
-        builder.AppendLine($"  Hostname:       {overview.Hostname}");
-        builder.AppendLine($"  Operating Sys:  {overview.OperatingSystem.Name} {overview.OperatingSystem.Version}");
-        builder.AppendLine($"  Kernel:         {overview.Kernel}");
-        builder.AppendLine($"  Architecture:   {overview.Architecture}");
-        builder.AppendLine($"  Uptime:         {FormatUptime(metrics.Uptime)}");
-        builder.AppendLine();
-
-        var cpuLabel = cpuSampleCount < 5
-            ? $"Usage (SMA {cpuSampleCount}/5):"
-            : "Usage (5-sample SMA):";
-
-        builder.AppendLine($"{Purple}CPU{Reset}");
-        builder.AppendLine($"  Model:          {overview.Cpu.Model ?? "Unknown"}");
-        builder.AppendLine($"  Logical cores:  {overview.Cpu.LogicalCores}");
-        builder.AppendLine(
-            $"  {cpuLabel,-23}{UsageColor(metrics.CpuUsagePercent)}{metrics.CpuUsagePercent,5:F1}%{Reset}  " +
-            $"{BuildBar(metrics.CpuUsagePercent)}");
-        builder.AppendLine();
-
-        builder.AppendLine($"{Purple}MEMORY{Reset}");
-        builder.AppendLine(
-            $"  Usage:          {Blue}{FormatBytes(metrics.Memory.UsedBytes)} / {FormatBytes(metrics.Memory.TotalBytes)}{Reset}");
-
-        builder.AppendLine(
-            $"  Available:      {FormatBytes(metrics.Memory.AvailableBytes)}");
-
-        builder.AppendLine(
-            $"  Usage:          {UsageColor(memoryPercent)}{memoryPercent,5:F1}%{Reset}  " +
-            $"{BuildBar(memoryPercent)}");
-
-        builder.AppendLine(
-            $"  Swap:           {FormatBytes(metrics.Memory.SwapUsedBytes)} / {FormatBytes(metrics.Memory.SwapTotalBytes)}");
+        var systemRow =
+            $"OS: {overview.OperatingSystem.Name} {overview.OperatingSystem.Version}  |  CPU {UsageColor(metrics.CpuUsagePercent)}{BuildBar(metrics.CpuUsagePercent)}{Reset} {metrics.CpuUsagePercent:F0}%  |  RAM {UsageColor(memoryPercent)}{BuildBar(memoryPercent)}{Reset} {memoryPercent:F0}%";
+        AppendLine(builder, systemRow, width);
 
         builder.AppendLine();
 
-        builder.AppendLine($"{Purple}ROOT FILESYSTEM{Reset}");
-        builder.AppendLine(
-            $"  Device:         {metrics.RootFilesystem.Device}");
-
-        builder.AppendLine(
-            $"  Mount point:    {metrics.RootFilesystem.MountPoint}");
-
-        builder.AppendLine(
-            $"  Usage:          {UsageColor(diskPercent)}{diskPercent,5:F1}%{Reset}  " +
-            $"{BuildBar(diskPercent)}");
-
-        builder.AppendLine(
-            $"  Capacity:       {FormatBytes(metrics.RootFilesystem.UsedBytes)} / " +
-            $"{FormatBytes(metrics.RootFilesystem.TotalBytes)}");
-
-        builder.AppendLine(
-            $"  Available:      {FormatBytes(metrics.RootFilesystem.AvailableBytes)}");
+        var diskRow =
+            $"Disk {UsageColor(diskPercent)}{BuildBar(diskPercent)}{Reset} {diskPercent:F0}% ({FormatBytes(metrics.RootFilesystem.UsedBytes)}/{FormatBytes(metrics.RootFilesystem.TotalBytes)})  |  Uptime: {FormatUptime(metrics.Uptime)}";
+        AppendLine(builder, diskRow, width);
 
         builder.AppendLine();
-        builder.AppendLine(
-            $"{Gray}Last updated: {metrics.CollectedAt.LocalDateTime:HH:mm:ss}  |  Q: Disconnect{Reset}");
+        AppendLine(builder, $"{Gray}{new string('─', width)}{Reset}", width);
+        builder.AppendLine();
+
+        var actionBar = new StringBuilder();
+
+        for (var index = 0; index < Actions.Length; index++)
+        {
+            if (index > 0)
+                actionBar.Append($"  {Gray}|{Reset}  ");
+
+            var action = index == selectedAction
+                ? $"{Selected} {Actions[index]} {Reset}"
+                : $"{Accent}{Actions[index]}{Reset}";
+
+            actionBar.Append(action);
+        }
+
+        AppendLine(builder, actionBar.ToString(), width);
+        AppendLine(
+            builder,
+            $"{Gray}← → Select action  ·  Enter Open  ·  Esc Back  ·  Updated {metrics.CollectedAt.LocalDateTime:HH:mm:ss}{Reset}",
+            width);
 
         return builder.ToString();
     }
 
-    private static string BuildBar(double percentage, int width = 24)
+    private static string GetAuthenticationName(ConnectionProfile profile)
     {
-        var value = Math.Clamp(percentage, 0, 100);
+        return profile.Authentication.Method switch
+        {
+            SshAuthenticationMethod.Password => "Password",
+            SshAuthenticationMethod.PrivateKey => "Private key",
+            SshAuthenticationMethod.Agent => "SSH Agent",
+            _ => "Unknown"
+        };
+    }
 
+    private static string BuildBar(double percentage, int width = 8)
+    {
         var filled = (int)Math.Round(
-            value / 100.0 * width);
+            Math.Clamp(percentage, 0, 100) / 100.0 * width);
 
         return $"{new string('█', filled)}{new string('░', width - filled)}";
     }
@@ -124,6 +119,32 @@ public sealed class ServerDashboardRenderer
         return Green;
     }
 
+    private static int GetTerminalWidth()
+    {
+        try
+        {
+            return Math.Clamp(Console.WindowWidth - 1, 20, 240);
+        }
+        catch (IOException)
+        {
+            return 78;
+        }
+    }
+
+    private static void AppendLine(StringBuilder builder, string line, int width)
+    {
+        builder.AppendLine(FitAnsi(line, width));
+    }
+
+    private static string FitAnsi(string line, int width)
+    {
+        var visible = AnsiEscape.Replace(line, string.Empty);
+
+        return visible.Length <= width
+            ? line
+            : visible[..Math.Max(0, width - 1)] + "…";
+    }
+
     private static double CalculatePercent(long used, long total)
     {
         if (total <= 0)
@@ -135,7 +156,6 @@ public sealed class ServerDashboardRenderer
     private static string FormatBytes(long bytes)
     {
         string[] units = ["B", "KiB", "MiB", "GiB", "TiB"];
-
         double value = bytes;
         var unit = 0;
 
@@ -145,13 +165,11 @@ public sealed class ServerDashboardRenderer
             unit++;
         }
 
-        return $"{value:F2} {units[unit]}";
+        return $"{value:F1}{units[unit]}";
     }
 
     private static string FormatUptime(TimeSpan uptime)
     {
-        return $"{(int)uptime.TotalDays}d " +
-               $"{uptime.Hours}h {uptime.Minutes}m";
+        return $"{(int)uptime.TotalDays}d {uptime.Hours}h";
     }
 }
-

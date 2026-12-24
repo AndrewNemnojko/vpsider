@@ -9,20 +9,17 @@ public sealed class InteractiveShell
     private readonly InteractiveMenu _menu;
     private readonly ListConnectionProfiles _listProfiles;
     private readonly ConnectionCommands _connectionCommands;
-    private readonly ServerCommands _serverCommands;
     private readonly ServerMonitorCommands _monitorCommands;
 
     public InteractiveShell(
         InteractiveMenu menu,
         ListConnectionProfiles listProfiles,
         ConnectionCommands connectionCommands,
-        ServerCommands serverCommands,
         ServerMonitorCommands monitorCommands)
     {
         _menu = menu;
         _listProfiles = listProfiles;
         _connectionCommands = connectionCommands;
-        _serverCommands = serverCommands;
         _monitorCommands = monitorCommands;
     }
 
@@ -38,7 +35,8 @@ public sealed class InteractiveShell
                     new MenuOption("Presets", "Manage desired server configurations"),
                     new MenuOption("Settings", "Application settings"),
                     new MenuOption("Exit")
-                ]);
+                ],
+                showBack: false);
 
             switch (selected)
             {
@@ -77,15 +75,12 @@ public sealed class InteractiveShell
             options.Add(
                 new MenuOption("+ Add server", "Add a new VPS"));
 
-            options.Add(
-                new MenuOption("Back"));
-
             var selected = _menu.Show(
                 "Servers",
                 options,
                 $"{profiles.Count} configured");
 
-            if (selected < 0 || selected == options.Count - 1)
+            if (selected < 0)
                 return;
 
             if (selected == profiles.Count)
@@ -111,42 +106,27 @@ public sealed class InteractiveShell
         ConnectionProfile profile,
         CancellationToken cancellationToken)
     {
+        await _monitorCommands.ExecuteAsync(
+            ["server", "monitor", profile.Id.ToString()],
+            cancellationToken);
+
+        var profiles = await _listProfiles.ExecuteAsync(cancellationToken);
+
+        if (profiles.All(saved => saved.Id != profile.Id))
+            return;
+
         while (true)
         {
             var selected = _menu.Show(
                 profile.Name,
                 [
-                    new MenuOption("Server information"),
-                    new MenuOption("Live monitor"),
-                    new MenuOption("Connection details"),
-                    new MenuOption("Remove server"),
-                    new MenuOption("Back")
+                    new MenuOption("Remove server")
                 ],
-                $"{profile.Host}:{profile.Port}");
+                $"{profile.Host}:{profile.Port}  ·  dashboard closed");
 
             switch (selected)
             {
                 case 0:
-                    await _serverCommands.ExecuteAsync(
-                        ["server", "info", profile.Id.ToString()],
-                        cancellationToken);
-
-                    Pause();
-                    break;
-
-                case 1:
-                    await _monitorCommands.ExecuteAsync(
-                        ["server", "monitor", profile.Id.ToString()],
-                        cancellationToken);
-
-                    Pause();
-                    break;
-
-                case 2:
-                    ShowConnectionDetails(profile);
-                    break;
-
-                case 3:
                     await _connectionCommands.ExecuteAsync(
                         ["connections", "remove", profile.Id.ToString()],
                         cancellationToken);
@@ -158,28 +138,6 @@ public sealed class InteractiveShell
                     return;
             }
         }
-    }
-
-    private void ShowConnectionDetails(ConnectionProfile profile)
-    {
-        Console.Clear();
-
-        Console.WriteLine();
-        Console.WriteLine($"  {profile.Name}");
-        Console.WriteLine(new string('-', 55));
-
-        Console.WriteLine($"  Host:           {profile.Host}");
-        Console.WriteLine($"  Port:           {profile.Port}");
-        Console.WriteLine($"  Username:       {profile.Username}");
-        Console.WriteLine($"  Authentication: {GetAuthenticationName(profile)}");
-
-        if (profile.Authentication.Method == SshAuthenticationMethod.PrivateKey)
-        {
-            Console.WriteLine(
-                $"  Private key:    {profile.Authentication.PrivateKeyPath}");
-        }
-
-        Pause();
     }
 
     private static string GetAuthenticationName(
@@ -199,7 +157,7 @@ public sealed class InteractiveShell
         _menu.Show(
             title,
             [
-                new MenuOption("Back")
+                new MenuOption("Feature not implemented yet")
             ],
             "This section will be implemented in a later stage.");
     }

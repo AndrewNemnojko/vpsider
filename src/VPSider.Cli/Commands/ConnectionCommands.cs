@@ -2,6 +2,7 @@ using System.Globalization;
 
 using VPSider.Application.Connections.UseCases;
 using VPSider.Core.Connections;
+using VPSider.Terminal.Rendering;
 
 namespace VPSider.Cli.Commands;
 
@@ -64,6 +65,7 @@ public sealed class ConnectionCommands
     private async Task<int> ListAsync(
         CancellationToken cancellationToken)
     {
+        WriteHeader("Saved connections");
         var profiles = await _list.ExecuteAsync(cancellationToken);
 
         Console.WriteLine();
@@ -100,6 +102,7 @@ public sealed class ConnectionCommands
     private async Task<int> AddAsync(
         CancellationToken cancellationToken)
     {
+        WriteHeader("Add server");
         Console.WriteLine();
         Console.WriteLine("CREATE CONNECTION");
         Console.WriteLine(new string('-', 40));
@@ -156,6 +159,7 @@ public sealed class ConnectionCommands
             return 1;
         }
 
+        WriteHeader("Remove server", profile.Name);
         Console.WriteLine();
         Console.WriteLine($"Connection: {profile.Name}");
         Console.WriteLine($"Host: {profile.Host}:{profile.Port}");
@@ -291,6 +295,25 @@ public sealed class ConnectionCommands
         ShowHelp();
 
         return 1;
+    }
+
+    private static void WriteHeader(string title, string? serverName = null)
+    {
+        var width = 78;
+
+        try
+        {
+            width = Math.Clamp(Console.WindowWidth - 2, 20, 240);
+        }
+        catch (IOException)
+        {
+        }
+
+        foreach (var line in TerminalHeader.GetLines(width))
+            Console.WriteLine(line);
+
+        Console.WriteLine(TerminalHeader.GetNavigationRow(width, title, serverName));
+        Console.WriteLine();
     }
 
     private static void ShowHelp()
