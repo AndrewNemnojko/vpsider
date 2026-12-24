@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\VPSider.Core\VPSider.Core.csproj" />
+    <ProjectReference Include="..\..\VPSider.Application\VPSider.Application.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

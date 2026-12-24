@@ -20,7 +20,9 @@ public sealed class ServerDashboardRenderer
         new(@"\u001b\[[0-?]*[ -/]*[@-~]", RegexOptions.Compiled);
 
     private static readonly string[] SpinnerFrames = ["|", "/", "-", "\\"];
-    private static readonly string[] Actions = ["Settings", "Packages", "Apply preset"];
+    private static readonly string[] Actions = ["Settings", "Packages", "Docker Runtime", "Access", "Apply preset"];
+
+    public int ActionCount => Actions.Length;
 
     public string Render(
         ConnectionProfile profile,

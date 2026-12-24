@@ -2,6 +2,7 @@ using System.Globalization;
 
 using VPSider.Application.Connections.UseCases;
 using VPSider.Core.Connections;
+using VPSider.Terminal.Navigation;
 using VPSider.Terminal.Rendering;
 
 namespace VPSider.Cli.Commands;
@@ -11,15 +12,18 @@ public sealed class ConnectionCommands
     private readonly CreateConnectionProfile _create;
     private readonly ListConnectionProfiles _list;
     private readonly DeleteConnectionProfile _delete;
+    private readonly InteractiveMenu _menu;
 
     public ConnectionCommands(
         CreateConnectionProfile create,
         ListConnectionProfiles list,
-        DeleteConnectionProfile delete)
+        DeleteConnectionProfile delete,
+        InteractiveMenu menu)
     {
         _create = create;
         _list = list;
         _delete = delete;
+        _menu = menu;
     }
 
     public async Task<int> ExecuteAsync(
@@ -102,34 +106,72 @@ public sealed class ConnectionCommands
     private async Task<int> AddAsync(
         CancellationToken cancellationToken)
     {
+        Console.Clear();
         WriteHeader("Add server");
+        Console.WriteLine("  CONNECTION DETAILS");
+        Console.WriteLine("  " + new string('\u2500', 36));
         Console.WriteLine();
-        Console.WriteLine("CREATE CONNECTION");
-        Console.WriteLine(new string('-', 40));
 
         var name = ReadRequired("Connection name");
-        var host = ReadRequired("Hostname / IP");
+        if (name is null)
+            return CancelAdd();
+
+        var host = ReadHost();
+        if (host is null)
+            return CancelAdd();
+
         var port = ReadPort();
-        var username = ReadRequired("Username");
+        if (port is null)
+            return CancelAdd();
+
+        var username = ReadUsername();
+        if (username is null)
+            return CancelAdd();
 
         var authentication = ReadAuthentication();
+        if (authentication is null)
+        {
+            Console.WriteLine("Server creation cancelled.");
+            return 0;
+        }
 
         var input = new ConnectionProfileInput
         {
             Name = name,
             Host = host,
-            Port = port,
+            Port = port.Value,
             Username = username,
             Authentication = authentication
         };
 
-        var profile = await _create.ExecuteAsync(
-            input,
-            cancellationToken);
+        var summary = $"Name: {name}  |  Host: {host}:{port}  |  User: {username}  |  Auth: {GetAuthenticationName(authentication.Method)}";
+        var confirmed = _menu.Show(
+            "Review connection",
+            [new MenuOption("Cancel", "Return without saving"), new MenuOption("Create server", "Save this connection profile")],
+            summary,
+            showBack: true);
 
-        Console.WriteLine();
-        Console.WriteLine("Connection created successfully.");
-        Console.WriteLine($"ID: {profile.Id}");
+        if (confirmed != 1)
+        {
+            Console.WriteLine("Server creation cancelled.");
+            return 0;
+        }
+
+        ConnectionProfile profile;
+        try
+        {
+            profile = await _create.ExecuteAsync(input, cancellationToken);
+        }
+        catch (ArgumentException exception)
+        {
+            _menu.Show("Unable to create server", [new MenuOption("Continue")], exception.Message);
+            return 1;
+        }
+
+        _menu.Show(
+            "Server created",
+            [new MenuOption("Continue")],
+            $"{profile.Name}  |  {profile.Host}:{profile.Port}  |  {profile.Username}");
 
         return 0;
     }
@@ -189,57 +231,112 @@ public sealed class ConnectionCommands
         return removed ? 0 : 1;
     }
 
-    private static SshAuthenticationOptions ReadAuthentication()
+    private SshAuthenticationOptions? ReadAuthentication()
     {
+        var selected = _menu.Show(
+            "SSH authentication",
+            [
+                new MenuOption("Password", "Ask for the password when connecting"),
+                new MenuOption("Private key", "Use a local private key file"),
+                new MenuOption("SSH Agent", "Use a key loaded in the OpenSSH agent")
+            ],
+            "Choose how VPSider should authenticate to this server.");
+
+        return selected switch
+        {
+            0 => new SshAuthenticationOptions { Method = SshAuthenticationMethod.Password },
+            1 => ReadPrivateKeyAuthentication(),
+            2 => new SshAuthenticationOptions { Method = SshAuthenticationMethod.Agent },
+            _ => null
+        };
+    }
+
+    private static SshAuthenticationOptions? ReadPrivateKeyAuthentication()
+    {
+        Console.Clear();
+        WriteHeader("Add server");
+        Console.WriteLine("  SSH AUTHENTICATION · PRIVATE KEY");
         Console.WriteLine();
-        Console.WriteLine("SSH AUTHENTICATION");
-        Console.WriteLine("1. Password (recommended)");
-        Console.WriteLine("2. Private key");
-        Console.WriteLine("3. SSH Agent (OpenSSH)");
 
         while (true)
         {
-            Console.Write("Select method [1]: ");
-            var choice = Console.ReadLine()?.Trim();
+            var path = ReadRequired("Private key path");
+            if (path is null)
+                return null;
 
-            switch (choice)
+            string fullPath;
+            try
             {
-                case null:
-                case "":
-                case "1":
-                    return new SshAuthenticationOptions
-                    {
-                        Method = SshAuthenticationMethod.Password
-                    };
-
-                case "2":
-                    var path = ReadRequired("Private key path");
-                    return new SshAuthenticationOptions
-                    {
-                        Method = SshAuthenticationMethod.PrivateKey,
-                        PrivateKeyPath = Path.GetFullPath(path)
-                    };
-
-                case "3":
-                    return new SshAuthenticationOptions
-                    {
-                        Method = SshAuthenticationMethod.Agent
-                    };
-
-                default:
-                    Console.WriteLine("Invalid selection.");
-                    break;
+                fullPath = Path.GetFullPath(path);
             }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                Console.WriteLine("Enter a valid local key path.");
+                continue;
+            }
+
+            if (!File.Exists(fullPath))
+            {
+                Console.WriteLine("Private key file was not found on this computer.");
+                continue;
+            }
+
+            return new SshAuthenticationOptions
+            {
+                Method = SshAuthenticationMethod.PrivateKey,
+                PrivateKeyPath = fullPath
+            };
         }
     }
 
-    private static string ReadRequired(string label)
+    private static string? ReadHost()
+    {
+        while (true)
+        {
+            var host = ReadRequired("Hostname / IP");
+            if (host is null)
+                return null;
+
+            if (!host.Any(char.IsWhiteSpace) && !host.Any(char.IsControl))
+                return host;
+
+            Console.WriteLine("Enter a hostname or IP address without spaces.");
+        }
+    }
+
+    private static string? ReadUsername()
+    {
+        while (true)
+        {
+            var username = ReadRequired("Username");
+            if (username is null)
+                return null;
+
+            if (!username.Any(char.IsWhiteSpace) && !username.Any(char.IsControl))
+                return username;
+
+            Console.WriteLine("Username cannot contain spaces.");
+        }
+    }
+
+    private static string GetAuthenticationName(SshAuthenticationMethod method) => method switch
+    {
+        SshAuthenticationMethod.Password => "Password",
+        SshAuthenticationMethod.PrivateKey => "Private key",
+        SshAuthenticationMethod.Agent => "SSH Agent",
+        _ => "Unknown"
+    };
+
+    private static string? ReadRequired(string label)
     {
         while (true)
         {
             Console.Write($"{label}: ");
 
-            var value = Console.ReadLine()?.Trim();
+            var value = ReadLineOrCancel()?.Trim();
+
+            if (value is null)
+                return null;
 
             if (!string.IsNullOrWhiteSpace(value))
             {
@@ -250,13 +347,16 @@ public sealed class ConnectionCommands
         }
     }
 
-    private static int ReadPort()
+    private static int? ReadPort()
     {
         while (true)
         {
             Console.Write("SSH port [22]: ");
 
-            var value = Console.ReadLine()?.Trim();
+            var value = ReadLineOrCancel()?.Trim();
+
+            if (value is null)
+                return null;
 
             if (string.IsNullOrEmpty(value))
             {
@@ -275,6 +375,48 @@ public sealed class ConnectionCommands
 
             Console.WriteLine("Enter a valid port (1-65535).");
         }
+    }
+
+    private static string? ReadLineOrCancel()
+    {
+        var value = new System.Text.StringBuilder();
+        while (true)
+        {
+            var key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Escape)
+            {
+                Console.WriteLine();
+                return null;
+            }
+
+            if (key.Key == ConsoleKey.Enter)
+            {
+                Console.WriteLine();
+                return value.ToString();
+            }
+
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (value.Length > 0)
+                {
+                    value.Length--;
+                    Console.Write("\b \b");
+                }
+                continue;
+            }
+
+            if (!char.IsControl(key.KeyChar))
+            {
+                value.Append(key.KeyChar);
+                Console.Write(key.KeyChar);
+            }
+        }
+    }
+
+    private static int CancelAdd()
+    {
+        Console.WriteLine("Server creation cancelled.");
+        return 0;
     }
 
     private static string Format(string value, int maxLength)

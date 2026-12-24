@@ -88,8 +88,6 @@ public sealed class InteractiveShell
                 await _connectionCommands.ExecuteAsync(
                     ["connections", "add"],
                     cancellationToken);
-
-                Pause();
                 continue;
             }
 

@@ -20,6 +20,9 @@ public sealed class ServerMonitorCommands
     private readonly ServerDashboardRenderer _renderer;
     private readonly InteractiveMenu _menu;
     private readonly ConnectionCommands _connectionCommands;
+    private readonly PackageManagerCommands _packageManager;
+    private readonly DockerRuntimeCommands _dockerRuntime;
+    private readonly SystemAccessCommands _systemAccess;
 
     public ServerMonitorCommands(
         GetConnectionProfile getProfile,
@@ -29,7 +32,10 @@ public sealed class ServerMonitorCommands
         SshConnectionService sshConnection,
         ServerDashboardRenderer renderer,
         InteractiveMenu menu,
-        ConnectionCommands connectionCommands)
+        ConnectionCommands connectionCommands,
+        PackageManagerCommands packageManager,
+        DockerRuntimeCommands dockerRuntime,
+        SystemAccessCommands systemAccess)
     {
         _getProfile = getProfile;
         _getOverview = getOverview;
@@ -39,6 +45,9 @@ public sealed class ServerMonitorCommands
         _renderer = renderer;
         _menu = menu;
         _connectionCommands = connectionCommands;
+        _packageManager = packageManager;
+        _dockerRuntime = dockerRuntime;
+        _systemAccess = systemAccess;
     }
 
     public async Task<int> ExecuteAsync(
@@ -132,12 +141,12 @@ public sealed class ServerMonitorCommands
 
                         if (key is ConsoleKey.LeftArrow or ConsoleKey.A)
                         {
-                            selectedAction = (selectedAction + 2) % 3;
+                            selectedAction = (selectedAction + _renderer.ActionCount - 1) % _renderer.ActionCount;
                             DrawFrame();
                         }
                         else if (key is ConsoleKey.RightArrow or ConsoleKey.D)
                         {
-                            selectedAction = (selectedAction + 1) % 3;
+                            selectedAction = (selectedAction + 1) % _renderer.ActionCount;
                             DrawFrame();
                         }
                         else if (key == ConsoleKey.Enter)
@@ -177,7 +186,15 @@ public sealed class ServerMonitorCommands
                     }
                     else if (selectedAction == 1)
                     {
-                        ShowUnavailable("Packages", "Package management is not implemented yet.", profile.Name);
+                        await _packageManager.ShowAsync(session, profile.Name, cancellationToken);
+                    }
+                    else if (selectedAction == 2)
+                    {
+                        await _dockerRuntime.ShowAsync(session, profile.Name, cancellationToken);
+                    }
+                    else if (selectedAction == 3)
+                    {
+                        await _systemAccess.ShowAsync(session, profile.Name, cancellationToken);
                     }
                     else
                     {

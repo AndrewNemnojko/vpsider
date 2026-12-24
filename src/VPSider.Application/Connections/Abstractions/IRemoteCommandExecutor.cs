@@ -8,4 +8,10 @@ public interface IRemoteCommandExecutor
         string command,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default);
+
+    Task<RemoteCommandResult> ExecutePrivilegedAsync(
+        string command,
+        ReadOnlyMemory<byte> sudoPassword = default,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default);
 }
